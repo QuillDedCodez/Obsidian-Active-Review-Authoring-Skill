@@ -1,0 +1,4 @@
+# Normalize every text file to LF — the skill itself requires LF, no BOM (G15).
+* text=auto
+*.md text eol=lf
+*.txt text eol=lf
