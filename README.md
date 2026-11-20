@@ -1,6 +1,6 @@
 # Active Review — question-authoring skill for AI agents
 
-A portable **task contract** that teaches any AI agent or harness to build a set of question notes for the Active Review quiz plugin — from the first gate question to the final categorized, prioritized question bank.
+A portable **task contract** that teaches any AI agent or harness to build a set of question notes for the [Active Review Obsidian plugin](https://github.com/QuillDedCodez/obsidian-active-review) — from the first gate question to the final categorized, prioritized question bank.
 
 - **Core artifact:** [`skills.md`](skills.md)
 - **Audience:** any general AI agent or harness (not tied to a specific product)
