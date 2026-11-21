@@ -12,3 +12,7 @@ desktop.ini
 
 # Node (only if tooling is ever added)
 node_modules/
+
+# Python tooling
+__pycache__/
+*.py[cod]

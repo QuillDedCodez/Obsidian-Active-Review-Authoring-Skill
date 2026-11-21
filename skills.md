@@ -1,12 +1,13 @@
 # Active Review — question-authoring skill for AI agents
 
 > **Artifact:** `skills.md`.
-> **Scope:** Active Review `2.0.0`, minimum Obsidian `1.13.0`.
+> **Scope:** Active Review `2.0.4` (and newer `2.0.x`), minimum Obsidian `1.13.0`.
 > **Audience:** any AI agent or harness asked to generate a **set of Active Review question notes**. This is not an OpenCode skill file; it is a task contract meant to be fed to a general agent.
 > **Authority:** the shipped authoring rulebook is the source of truth for what the parser and grader accept. This file is a task-oriented translation of that contract. If they ever disagree, the rulebook wins.
 > **Hard rule:** never invent a section name, fence name, function, answer key, placeholder, or grading behaviour. Unsupported syntax does not degrade gracefully — it skips the note.
+> **Restriction rule:** use the working templates in B4. A draft that matches a non-working pattern in B4.7 is rejected; cite the rule ID and regenerate instead of relying on the plugin's Skipped Note panel or builder retries.
 
-**Structure:** **Part A** is the build procedure — follow its four steps in order. **Part B** is the authoring-rule reference (global, set-level, semi-procedural, templates, validation, handoff) used by the steps; important rules are also cited inline where they act.
+**Structure:** **Part A** is the build procedure — follow its four steps in order. **Part B** is the authoring-rule reference (global, set-level, semi-procedural, templates, validation, handoff, validator) used by the steps; important rules are also cited inline where they act.
 
 Rule IDs (`G#`, `S#`, `P#`, `V#`) are stable so a harness can cite a specific rule when rejecting output.
 
@@ -133,7 +134,7 @@ Walk **all** static content — stem, answer, distractors, explanation, and ever
 
 **3.3.1 Objective, concept, or worded questions.** The key words and phrases tied to the answer become **string placeholders**: declare one string `pick()` holding the option set, bind the answer to it, and `link()` it with the distractor picks (permuted/rotated option lists, flip `-name` allowed on non-first members) so that on **every** draw no distractor equals the drawn answer (P1.6, P1.11, P4.2).
 
-**3.3.2 Analytical, computational, application-based, integrative, or problem-solving questions.** Numeric values, quantities, and expressions become value/expression placeholders: `rand(min, max, step[, max_index])` for ranges, `pick(...)`/`exprPick` for hand-verified option sets, quantity declarations (`name = value ; prefix ; unit`) when the answer grades units (P1.5, P1.6, P1.9).
+**3.3.2 Analytical, computational, application-based, integrative, or problem-solving questions.** Numeric values, quantities, and expressions become value/expression placeholders: `rand(min, max, step[, max_index])` for ranges, `pick(...)`/`exprPick` for hand-verified option sets, quantity declarations (`name = value ; prefix ; unit`) when the answer grades units (P1.5, P1.6, P1.9). A quantity declaration may use `rand(...)` or `pick(...)` as its magnitude — for example `R = pick(2, 4) ; ; "Ω"`. A quantity expression built from earlier quantity definitions inherits its unit: write `I = V / R`, never `I = V / R ; ; "A"` (P1.14).
 
 **Invariant gate (P5).** Before writing any definition, state in one sentence what must remain true for every draw (solvable, integer result, factorable, same dimension, correct unit, unique answer). Never randomize structural values — factorability coefficients, fixed-structure values, tuned exponents, symmetry shifts, parity counts (P5.3). If the invariant cannot be guaranteed by construction, stop the randomization for this note: keep it static and record why (S5, P5.5).
 
@@ -214,6 +215,7 @@ placeholder → answer → D → C → B
 Notice the file order at every stage: **base draw first, top variable last** — the reverse of the chain's reading direction. Stop adding layers once the placeholder's binding has enough depth for the question; more layers are not better, they only widen the surface for invariant and syntax errors.
 
 - RHS may use: earlier variables, the supported arithmetic/LaTeX subset (group divisions, brace powers, implicit multiplication such as `2D` — P1.8), `rand`/`pick`/`exprPick`, quantity declarations with **quoted** units/prefixes (P1.9, P1.10), `unit()`/`prefixUnit()` constructors.
+- Quantity RHS has exactly two shapes. **(a) Scalar magnitude + unit declaration:** `V = pick(6, 12) ; ; "V"`. **(b) Quantity arithmetic over earlier quantity definitions:** `I = V / R`. The unit comes from the operands (`V/Ω` reduces to `A`). Never combine them: an explicit `; ; "unit"` on shape (b) is fatal (P1.14).
 - Name rules: `[A-Za-z][A-Za-z0-9_]*`, case-sensitive; wrap multi-letter RHS names in `\var{…}` / `\variable{…}`; **never name a variable `e`** (P1.4).
 - Put declarations only under `## DEFINITIONS` inside a ` ```rv-def ` fence (alias `rv-definitions`); lines are exactly `name = rhs` or `link(...)` (P1.1, P1.2).
 
@@ -224,6 +226,7 @@ Decide the grading path first (P3.1): **quantity/multi-value** if an answer bind
 - Add the optional ` ```rv-answer ` fence under `## ANSWERS` to bound what counts as an equivalent accepted value — `min-sigfigs`/`max-sigfigs`, `unit-mode`, `prefix-policy`, `allowed-prefixes`, `unit-optional`, `notation`, `accept-units`, currency, `typed-mode`/`sep` for multi-value — as the question and the prompter's requirements ask (P3.7, P3.8).
 - Without a fence, every quantity binding gets the default bounded policy; add one only to narrow or widen **deliberately** (P3.3).
 - If the question asks for a unit, declare the answer as a quantity and never append a literal unit after a bound placeholder (P3.2, P2.5).
+- For two or more answers, use one `rv-answer` fence with one header per binding and one **complete** answer block per variant. Never split independent values into separate `---` variants (P3.5, P3.10).
 
 ### 3.6 Deceptive distractors (`rv-distract` fence)
 
@@ -240,6 +243,20 @@ Default: a **short annotated solution** — formula → substitution with the dr
 ### 3.8 Per-note validation
 
 Before marking a note done, run the checklist **V1–V12** (Part B §B5) and fix or report every failure. Do not hand off a note that has not passed.
+
+When the authoring tools are available, also run the headless validator **before** accepting the note:
+
+```bash
+python tools/validate_questions.py --json --seeds 8 --draws 50 review/path/to/note.md
+```
+
+Or validate a draft from stdin:
+
+```bash
+python tools/validate_questions.py --stdin --path review/draft.md < draft.md
+```
+
+Treat `status: skipped` or `status: unstable` as a hard rejection. Read `errorType` and `error`, repair the definitions or answer shape, and rerun. Accept only `status: ok`; resolve warnings or record why they are intentional. A note that builds only because the builder's retries found a lucky draw is **unstable**, not valid (see §B8).
 
 ---
 
@@ -303,15 +320,16 @@ Header markers, when genuinely needed, go at the **end** of the header line: `<!
 | P1.2 | Each non-empty line is exactly `name = rhs` or `link(name_a, name_b, ...)`. No comments, no `if`, no assignments with `:=`. |
 | P1.3 | Names match `[A-Za-z][A-Za-z0-9_]*`, are case-sensitive, and may reference only **earlier** names (`link()` name checks excepted). Wrap multi-letter RHS names in `\var{name}` / `\variable{name}`; `SA = LA + 2s` means `S·A`, not `LA`. |
 | P1.4 | **Never name a variable `e`.** The evaluator treats bare `e` as that variable but the renderer treats it as Euler's constant. |
-| P1.5 | `rand(min, max, step[, max_index])`: `step > 0`, `max >= min`, `max_index` a positive integer cap. Choose ranges that keep every draw solvable; use `max_index` when variety matters. |
-| P1.6 | `pick(...)` is **type-homogeneous**: numeric, expression, string, unit, prefix, or quantity options — never string + number. A numeric literal mixed with an expression is an `exprPick`, which is valid. |
+| P1.5 | `rand(first, last, step[, max_index])`: `step > 0`, `max_index` a positive integer cap. The endpoints may be in either direction and may cross zero (`rand(20, 1, 1)`, `rand(-5, 5, 1)`, `rand(5, -5, 1)`, `rand(-1, -10, 1)`). Every draw stays inside the inclusive endpoints `[min(first,last), max(first,last)]`; this range is also the hard domain for auto-distractors. Choose ranges that keep every draw solvable; use `max_index` when variety matters. |
+| P1.6 | `pick(...)` is **type-homogeneous**: numeric, expression, string, unit, prefix, or quantity options — never string + number. A numeric literal mixed with an expression is an `exprPick`, which is valid. A `pick(...)` used as a quantity **magnitude** must contain numbers or numeric expressions only; string options are fatal. |
 | P1.7 | A declared variable used inside `pick()` must be declared earlier; wrap multi-letter names in `\var{…}` and ensure its declared type is numeric/expression or unit/prefix. |
 | P1.8 | Group expressions defensively: write `(a/b)*c` or `a/(b*c)`, never `a/b*c` or `a/b/c`; brace powers next to operators (`a^{2} + b^{2}`, `I^{2}*R`, not `a^2 + b^2`). Prefer `\frac{a}{b}` for displayed math. |
-| P1.9 | Quantity declarations are `name = value ; prefix ; unit` (or `value ; unit`). **Quote literal units and prefixes**: `d = 5 ; ; "m"`, not `d = 5 ; m`. Empty prefix is `; ;`; empty unit becomes abstract `u`. A prefix changes the canonical magnitude. |
+| P1.9 | Quantity declarations are `name = value ; prefix ; unit` (or `value ; unit`). The value may be a literal, `rand(...)`, or `pick(...)`: `d = 5 ; ; "m"`, `R = pick(2, 4) ; ; "Ω"`. **Quote literal units and prefixes**: `d = 5 ; ; "m"`, not `d = 5 ; ; m`. Empty prefix is `; ;`; empty unit becomes abstract `u`. A prefix changes the canonical magnitude. |
 | P1.10 | Unit text follows one-division-per-level grammar: `J/(kg*K)`, `m/s^2`, `kg*m/s` are valid; `J/kg/K`, `kg/m*s`, `m/s/kg` are not. Mixing SI and abstract `u` namespaces is fatal. |
-| P1.11 | Coupled values must be linked: `link(a, b)` keeps drawables on one index. Members must be drawable, equal-count, and `rand` members must share identical `(min, max, step, max_index)`. Flip with `-name` only on non-first members. Use **one group per variable**. |
+| P1.11 | Coupled values must be linked: `link(a, b)` keeps drawables on one index. Members must be drawable, equal-count, and `rand` members must share identical normalized endpoints `(low, high, step, max_index)`; authored direction may differ and is preserved for pairing. Flip with `-name` only on non-first members. Use **one group per variable**. |
 | P1.12 | There is no conditional. If a value must stay in a safe subset, hand-verify every `pick()` option, or freeze the value and vary the wording with stem variants, or write a static question. |
 | P1.13 | Builders retry failed draws up to 50 times. Retries cover arithmetic failures, not structural invalidity. Never rely on retries to rescue a bad range. |
+| P1.14 | **Never repeat an inherited unit.** A quantity declaration with an explicit `; prefix ; unit` must have a **scalar** magnitude (`V = pick(6, 12) ; ; "V"`). If the value expression uses earlier quantity definitions (`I = V / R`, `F = m * a`), its unit is inherited from those operands; adding `; ; "A"` or `; ; "N"` is fatal: `I = V / R ; ; "A"` is invalid. Write the expression without a unit suffix. The derived display unit may simplify (`V/Ω` → `A`). |
 
 ### P2 — Placeholders
 
@@ -336,7 +354,7 @@ Header markers, when genuinely needed, go at the **end** of the header line: `<!
 | P3.5 | Never express two independent values as two same-count blocks with different names — that is fatal. Use a multi-binding `rv-answer` fence. |
 | P3.6 | Text answers: keep them plain, list every accepted spelling as its own block, and remember grading is normalized whitespace/case equality only — no structural math equivalence and no Markdown stripping. |
 | P3.7 | `rv-answer` grammar: globals `typed-mode` and `sep` only before the first header; one `name:` header per binding; no duplicate globals, headers, or keys; no unknown keys. Allowed binding keys: `unit-label`, `prefix-policy`, `allowed-prefixes`, `unit-mode`, `accept-units`, `display`, `min-sigfigs`, `max-sigfigs`, `notation`, `unit-optional`, `rv-currency`, `rv-comma`. |
-| P3.8 | `min-sigfigs` / `max-sigfigs` are integers 1–15 with `max >= min`. Display uses `min`; `max` caps typed input. `unit-mode = list` requires `accept-units`; `prefix-policy = exact` only with `atomic` or an atomic `list`; `unit-optional = true` only when a bare number truly counts. |
+| P3.8 | `min-sigfigs` / `max-sigfigs` are integers 1–15 with `max >= min`. Display uses `min`; `max` caps typed input. Quantity grading and distractor dedup use a magnitude absolute tolerance: normalize the answer to its prefix/scientific representation at `min-sigfigs`, then allow one last-displayed-digit step (e.g. `10.234 µA` → `0.001 µA`). `unit-mode = list` requires `accept-units`; `prefix-policy = exact` only with `atomic` or an atomic `list`; `unit-optional = true` only when a bare number truly counts. |
 | P3.9 | Currency is a quantity: `cost = 1000 ; ; unit("USD")` or `rv-currency: USD` on a binding. Supported codes: `USD EUR GBP JPY PHP AUD CAD CHF CNY INR KRW SGD`. `rv-comma: true` groups display only; `1,000` and `1000` always grade equal. |
 | P3.10 | Multi-value: one binding per value, and **every** answer block is one complete variant over the same binding set. Use `typed-mode = either`, a non-empty `sep`, literal anchors between values, and never split one multi-value answer across variants. |
 
@@ -504,6 +522,8 @@ d3 <- p
 Pressure is force per area: $p = <<rv:val:F>> / <<rv:val:A>> = <<rv:value:p>>$.
 ````
 
+Here `F` and `A` are plain numeric draws, so the unit is declared once on `p`. If `F` and `A` were quantity definitions, `p = F / A` would inherit the unit and `p = F / A ; ; "Pa"` would be fatal (P1.14).
+
 ### B4.5 Semi-procedural multi-value question
 
 ````markdown
@@ -515,7 +535,7 @@ rv-category: circuits/ohm
 ```rv-def
 V = pick(6, 12) ; ; "V"
 R = pick(2, 4) ; ; "Ω"
-I = V / R ; ; "A"
+I = V / R
 ```
 
 ## QUESTIONS
@@ -546,6 +566,8 @@ The voltage is <<rv:value:V>> and the current is <<rv:value:I>>.
 ## EXPLANATIONS
 $I = V/R = <<rv:value:V>> / <<rv:value:R>> = <<rv:value:I>>$.
 ````
+
+`V` and `R` are quantity definitions, so `I = V / R` already carries the unit `A`. Do **not** write `I = V / R ; ; "A"` (P1.14). The multi-binding answer fence gives one header per value; every `## ANSWERS` block is a complete variant over both bindings.
 
 ### B4.6 Quantity distractors conditioned to the answer
 
@@ -596,6 +618,117 @@ r <- F
 
 The target ranges lie outside the answer range (`m·a` = 6–42), so no choice can equal the correct answer (P4.5, P5.1).
 
+### B4.7 Working and non-working examples
+
+These are contrast templates. A **non-working** template is rejected; do not repair it silently. Regenerate using the working form and cite the rule ID.
+
+#### B4.7.1 Multi-value quantity note — WORKING
+
+````markdown
+---
+rv-category: circuits/ohm
+---
+## DEFINITIONS
+
+```rv-def
+V = pick(6, 12) ; ; "V"
+R = pick(2, 4) ; ; "Ω"
+I = V / R
+```
+
+## QUESTIONS
+A resistor of $<<rv:val:R>>$ has $<<rv:val:V>>$ across it.
+Find the voltage and the current.
+
+## ANSWERS
+
+```rv-answer
+typed-mode = either
+sep = ";"
+
+V:
+min-sigfigs = 3
+max-sigfigs = 3
+unit-optional = false
+
+I:
+min-sigfigs = 3
+max-sigfigs = 3
+unit-optional = false
+```
+
+V = <<rv:value:V>>, I = <<rv:value:I>>
+---
+The voltage is <<rv:value:V>> and the current is <<rv:value:I>>.
+
+## EXPLANATIONS
+$I = V/R = <<rv:value:V>> / <<rv:value:R>> = <<rv:value:I>>$.
+````
+
+**Why it works:** `V` and `R` are quantity declarations with quoted units. `I = V / R` is quantity arithmetic, so it inherits the unit (`V/Ω` displays as `A`). The answer fence has one header per binding, and both answer blocks are complete variants over `V` and `I` (P1.9, P1.14, P3.10).
+
+#### B4.7.2 Multi-value quantity note — NON-WORKING
+
+````markdown
+---
+rv-category: circuits/ohm
+---
+## DEFINITIONS
+
+```rv-def
+V = pick(6, 12) ; ; "V"
+R = pick(2, 4) ; ; "Ω"
+I = V / R ; ; "A"
+```
+
+## QUESTIONS
+A resistor of $<<rv:val:R>>$ has $<<rv:val:V>>$ across it.
+Find the voltage and the current.
+
+## ANSWERS
+
+```rv-answer
+typed-mode = either
+sep = ";"
+
+V:
+min-sigfigs = 3
+max-sigfigs = 3
+unit-optional = false
+
+I:
+min-sigfigs = 3
+max-sigfigs = 3
+unit-optional = false
+```
+
+V = <<rv:value:V>>, I = <<rv:value:I>>
+---
+The voltage is <<rv:value:V>> and the current is <<rv:value:I>>.
+
+## EXPLANATIONS
+$I = V/R = <<rv:value:V>> / <<rv:value:R>> = <<rv:value:I>>$.
+````
+
+**Why it fails:** `V` and `R` already carry units, so `V / R` already produces a quantity. Adding `; ; "A"` repeats the inherited unit and skips the note as a **Definitions Error** (P1.14). Remove the explicit unit: `I = V / R`.
+
+#### B4.7.3 Compact restriction pairs
+
+| Area | Working | Non-working | Rule |
+|---|---|---|---|
+| Quantity magnitude pick | `R = pick(2, 4) ; ; "Ω"` | `R = pick(2, "4") ; ; "Ω"` | Mixed string/number options are fatal (P1.6). |
+| Literal unit quoting | `d = 5 ; ; "m"` | `d = 5 ; ; m` | An unquoted `m` is looked up as a unit variable and fails (P1.9). |
+| Quantity arithmetic | `I = V / R` | `I = V / R ; ; "A"` | The unit is inherited from `V` and `R`; do not repeat it (P1.14). |
+| Force arithmetic | `F = m * a` | `F = m * a ; ; "N"` | Same inherited-unit rule (P1.14). |
+| Quantity placeholder | `<<rv:value:p>>` | `<<rv:value:p>> Pa` | No double units (P2.5). |
+| Multi-value answer shape | One fence with `V:` and `I:` headers, one block containing both values | Separate `---` variants `V = …` and `I = …` | Independent values need one multi-binding fence, not same-count variants (P3.5, P3.10). |
+| Multi-value separator | `sep = ";"` | `sep = ""` | `sep` must not be empty (P3.7). |
+| Distractor anchor | `p <- F` where `F` is a quantity | `p <- u` where `u` is a unit definition | A unit/prefix anchor is fatal (P4.4). |
+| Numeric answer blocks | Every block reuses the same graded name, e.g. `<<rv:val:KE>>` | Block 1 uses `<<rv:val:KE>>`, block 2 uses `<<rv:val:PE>>` | Same-count blocks with different name sets are fatal (P3.4, P3.5). |
+| Ambiguous arithmetic | `(a/b)*c`, `a^{2} + b^{2}` | `a/b*c`, `a^2 + b^2` | Group divisions and brace powers near operators (P1.8). |
+
+**Harness rule:** if a draft matches a non-working cell, stop before writing or handoff, cite the rule ID, and regenerate with the working form. Do not rely on builder retries or the plugin's Skipped Note panel to catch it.
+
 ## B5. Self-validation before handoff (V#)
 
 Run this checklist mentally for **every** note (Step 3.8). A harness can enforce the `must` rows.
@@ -609,16 +742,16 @@ Run this checklist mentally for **every** note (Step 3.8). A harness can enforce
 | V5 | Fences only in their allowed sections; one `rv-answer`, one `rv-distract`, any number of `rv-def`. |
 | V6 | Every placeholder resolves; names exact; expression arguments numeric and earlier; no placeholder inside `rv-def` except `<<rv:val:…>>` / `<<rv:values:…>>` / `<<rv:value:…>>`. |
 | V7 | Numeric: one graded `<<rv:val:…>>` per block; same name set across surviving blocks; unit template first; accepted spellings reuse the same name. |
-| V8 | Quantity: answer bound to a quantity definition; no literal unit after the placeholder; fence keys valid; sig-fig band sane; `unit-optional` intentional; currency code supported. |
-| V9 | Multi-value: one binding per value; all variants complete with the same names; `sep` non-empty; no adjacent placeholders. |
-| V10 | Distractors: enough distinct wrong choices; no incidental digits; no value equal to the answer on any draw; every `rv-distract` target defined and used. |
-| V11 | Semi-procedural: invariant stated, every `pick()` option verified, coupled values linked, no `e` variable, no ambiguous `/` or unbraced power expressions, no random structural changes. |
+| V8 | Quantity: answer bound to a quantity definition; no literal unit after the placeholder; quantity arithmetic carries its own unit and has **no** repeated `; ; "unit"` suffix; fence keys valid; sig-fig band sane; `unit-optional` intentional; currency code supported. |
+| V9 | Multi-value: one binding per value; all variants complete with the same names; `sep` non-empty; no adjacent placeholders; no independent values split into separate `---` variants. |
+| V10 | Distractors: enough distinct wrong choices; no incidental digits; no value equal to the answer on any draw; every `rv-distract` target defined and used; no unit/prefix anchor. |
+| V11 | Semi-procedural: invariant stated, every `pick()` option verified, coupled values linked, no `e` variable, no ambiguous `/` or unbraced power expressions, no random structural changes, no explicit unit repeated on quantity arithmetic (P1.14). |
 | V12 | Explanation correct for all draws and free of double units. |
 | V13 | Author-side check recommended after import: **Rescan notes**, review the Warning Note and Skipped Note panels with **Force show all warnings**, then run several real sessions with different seeds in both typed and MCQ modes. |
 
 ### Quick failure reference
 
-A fatal error skips the whole note: missing `QUESTIONS` text, missing `ANSWERS`, fence-only answers, two answer/distractor fences, malformed `rv-def` line, ambiguous numeric expression, mixed `pick()` types, bad `link()` counts or parameters, undefined placeholder, mismatched same-count answer name sets, unknown `rv-answer` key, `unit-mode = list` without `accept-units`, inverted sig-fig band, or a non-finite answer after draws.
+A fatal error skips the whole note: missing `QUESTIONS` text, missing `ANSWERS`, fence-only answers, two answer/distractor fences, malformed `rv-def` line, ambiguous numeric expression, mixed `pick()` types, string options in a quantity magnitude, unquoted literal units, an explicit unit repeated on quantity arithmetic (`I = V / R ; ; "A"`), bad `link()` counts or parameters, undefined placeholder, mismatched same-count answer name sets, unknown `rv-answer` key, `unit-mode = list` without `accept-units`, inverted sig-fig band, or a non-finite answer after draws. A build failure may append its last cause after `the answer is not a finite …`; use that detail to find the bad definition.
 
 A warning does not skip the note but should be eliminated where possible: duplicate definition, dropped answer/distractor block, unused binding, unused conditioned target, broad `unit-mode = dimension/family`, shortfall of requested distractors, or a non-quantity `rv-answer` header.
 
@@ -631,7 +764,7 @@ Return:
 3. One short paragraph naming the invariant (S5/P5.1) for each semi-procedural note, or the reason a note stayed static.
 4. Any assumptions or defaults you used (G2), including the resolved review root and the arrangement confirmation state.
 
-Do not claim a note is valid unless B5 passed.
+Do not claim a note is valid unless B5 passed (and B8 passed when the validator is available).
 
 ## B7. Compact enforcement index
 
@@ -643,10 +776,75 @@ Do not claim a note is valid unless B5 passed.
 | G3 | Semi-procedural draws recompute the answer; static has no definitions or placeholders. |
 | G4–G15 | One question per file, valid path/frontmatter/headings/blocks/fences, resolvable placeholders, no invented syntax. |
 | S1–S6 | Consistent, unique, non-duplicate set; stable filenames; downgrade unsafe questions to static; notes only. |
-| P1.1–P1.13 | Definitions are typed, ordered, invariant-preserving draws with quoted units, linked coupling, safe expressions. |
+| B4.1–B4.7 | Use a working template; B4.7 contrast pairs show rejected patterns and their rule IDs. |
+| P1.1–P1.14 | Definitions are typed, ordered, invariant-preserving draws with quoted units, linked coupling, safe expressions, and no repeated unit on quantity arithmetic. |
 | P2.1–P2.7 | Correct placeholder family, no double units, exact case-sensitive names. |
 | P3.1–P3.10 | Correct grading path; one graded value placeholder per block; optional fence used deliberately; valid keys; complete multi-value variants. |
 | P4.1–P4.6 | Enough plausible wrong choices; value extraction rules; correct `rv-distract` placement and targets. |
 | P5.1–P5.5 | State and prove the invariant; no structural randomization; verify the full cross-product. |
 | P6.1–P6.3 | Explanation derives the answer for every draw. |
 | V1–V13 | Validate structure, placeholders, grading, distractors, invariants, and author-side session checks before handoff. |
+| B8 | Run the headless validator; reject `skipped` and `unstable`, including single-draw failures hidden by builder retries. |
+
+## B8. Headless validator feedback
+
+The authoring tools provide a trimmed, headless copy of the plugin pipeline for
+fast feedback. It contains the parser, definitions resolver, quantity/math
+evaluator, answer-spec parser, distractor builder, and session builder — **not**
+the Obsidian API, settings, or UI.
+
+```bash
+python tools/validate_questions.py review/
+python tools/validate_questions.py --json --seeds 8 --draws 50 review/
+python tools/validate_questions.py --strict-warnings review/my-note.md
+python tools/validate_questions.py --stdin --path review/draft.md < draft.md
+```
+
+Options:
+
+| Option | Meaning |
+|---|---|
+| `--root <dir>` | Review root used for category parsing (default `review`). |
+| `--seeds <n>` | Deterministic session seeds to build (default `8`). |
+| `--draws <n>` | Individual draws checked per seed, bypassing builder retries (default `50`; `0` disables). |
+| `--choice-count <n>` | MCQ choice count (default `4`). |
+| `--samples <n>` | Successful seed samples included in the report (default `1`). |
+| `--stdin` / `--path` | Validate a draft without writing it first. |
+| `--json` | Machine-readable report for a harness. |
+| `--strict-warnings` | Exit non-zero when warnings are present. |
+
+Statuses:
+
+- **`ok`** — parsing, builds, and every checked draw succeed.
+- **`unstable`** — some seeds fail, or some individual draws fail even when the
+  builder's retries found a valid draw. Reject and fix the range/definition.
+- **`skipped`** — parsing fails or every tested seed fails to build.
+- **`excluded`** — the note intentionally uses `rv-exclude`.
+
+Exit codes: `0` valid, `1` skipped/unstable (or warnings with
+`--strict-warnings`), `2` usage/tool error.
+
+Each note report includes `mode`, `answerPath`, `definitions`, `answerSpec`,
+aggregated `warnings`, per-seed `built`/`ok`/`draws`, and `samples` with the
+rendered question, correct answer, choices, and resolved values. `errorType`
+uses the same categories as the Skipped Note panel: **Definitions Error**,
+**Answers Error**, **Distractors Error**, **Answer Build Error**,
+**Note Structure Error**, **Unstable Draw**, or **General Error**.
+
+Feedback loop:
+
+1. Generate one draft note.
+2. Run the validator with at least 8 seeds and 50 draws per seed.
+3. If `skipped` or `unstable`, read `errorType` + `error`, repair the
+   definitions/answer shape, and revalidate.
+4. If warnings remain, fix them or record why they are intentional.
+5. Add the note to the batch only after `status: ok`.
+
+The validator does not replace B5 or the author-side Obsidian check V13; it
+replaces guesswork about whether a semi-procedural note is stable across draws.
+
+If parser/session rules change, rebuild the bundle from the dev workspace:
+
+```bash
+cd dev-active-review && npm run build:validator
+```

@@ -1,10 +1,10 @@
 # Active Review — question-authoring skill for AI agents
 
-A portable **task contract** that teaches any AI agent or harness to build a set of question notes for the [Active Review Obsidian plugin](https://github.com/QuillDedCodez/obsidian-active-review) — from the first gate question to the final categorized, prioritized question bank.
+A portable **task contract** that teaches any AI agent or harness to build a set of question notes for the Active Review quiz plugin — from the first gate question to the final categorized, prioritized question bank.
 
 - **Core artifact:** [`skills.md`](skills.md)
 - **Audience:** any general AI agent or harness (not tied to a specific product)
-- **Scope:** Active Review `2.0.0+`, minimum Obsidian `1.13.0`
+- **Scope:** Active Review `2.0.4+`, minimum Obsidian `1.13.0`
 - **License:** MIT
 
 ## What this is
@@ -12,7 +12,7 @@ A portable **task contract** that teaches any AI agent or harness to build a set
 `skills.md` is a task contract to paste into (or attach for) an agent's context. It contains:
 
 - **Part A — Build procedure:** four ordered steps — resolve the review root, plan and generate the notes, author each note through stages 3.1 → 3.7, and arrange the finished set (categories + priority) after explicit confirmation.
-- **Part B — Authoring rules:** the global (`G#`), set-level (`S#`), semi-procedural (`P#`), and validation (`V#`) rules the steps cite, plus note templates and the handoff contract.
+- **Part B — Authoring rules:** the global (`G#`), set-level (`S#`), semi-procedural (`P#`), and validation (`V#`) rules the steps cite, plus working/non-working note templates and the handoff contract.
 
 It is **not** a plugin installation, an Obsidian vault, or a harness-specific skill file.
 
@@ -52,6 +52,19 @@ Complete, copy-ready notes (the same examples appear in `skills.md` §B4):
 | [`examples/static-text-question.md`](examples/static-text-question.md) | Static concept question: stem, accepted answer, distractors, explanation |
 | [`examples/semi-procedural-numeric.md`](examples/semi-procedural-numeric.md) | `rv-def` draws, placeholders in every section, distractor blocks |
 | [`examples/semi-procedural-quantity.md`](examples/semi-procedural-quantity.md) | Quantity grading with an explicit `rv-answer` policy and `rv-distract` conditioning |
+
+`skills.md` §B4.7 also provides **working vs non-working** contrast templates for the most common fatal patterns: repeated units on quantity arithmetic, unquoted units, double units, and malformed multi-value answers.
+
+## Headless validator
+
+[`tools/validate_questions.py`](tools/validate_questions.py) runs the plugin's real parser/session pipeline without Obsidian or the UI, across multiple seeds and individual draws. The harness can use its JSON report as a repair loop before adding notes to a batch:
+
+```bash
+python tools/validate_questions.py --json --seeds 8 --draws 50 review/
+python tools/validate_questions.py --stdin --path review/draft.md < draft.md
+```
+
+See [`tools/README.md`](tools/README.md) and `skills.md` §B8.
 
 ## Ground rules
 
